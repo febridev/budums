@@ -9,7 +9,7 @@ jajan kopi 25000 jajan   →   2026-10-25 | 25000 | jajan kopi | jajan
 
 ## Features
 
-- **Receipt Image Scanning (`/receipt`):** Upload an image receipt. The bot uses the OpenCode Go API (`hy4-flash-free`) to extract items, qty, and prices, and appends rows to your Google Sheet (`TGL | Kode_Barcode | Nama_Barang | Qty | Harga_Satuan | Total_Harga`).
+- **Receipt Image Scanning (`/receipt`):** Upload an image receipt. The bot uses the OpenCode Go API (`glm-5.3-flash`) to extract items, qty, and prices, and appends rows to your Google Sheet (`TGL | Kode_Barcode | Nama_Barang | Qty | Harga_Satuan | Total_Harga`).
 - **Daily Receipt Scanning (`/receipt-daily`):** Upload an image receipt. The bot extracts items, categories, and totals, and appends rows in a daily expense layout (`Tanggal | Keterangan | Kategori | Jumlah Uang`).
 - **Bank Statement Scanning (`/bank`):** Upload a bank statement PDF or image (e.g. BCA, Mandiri, BRI, BNI). The bot extracts all transactions into standard bank ledger format (`Tanggal | Keterangan | Uang Masuk | Uang Keluar | Saldo Akhir Harian`).
 - **Remember Sheet Per Channel (`/set-sheet`):** Use the bot across multiple channels. Each channel remembers its own Google Sheet so you don't need to re-enter links each time.
@@ -79,7 +79,7 @@ Tanggal    | Keterangan                                          | Uang Masuk | 
 
 1. Sign in to the [OpenCode Console](https://opencode.ai/console) and copy your API key (works with the free models, or subscribe to Go for more usage).
 2. Copy the key into `OPENCODE_API_KEY` in `.env`.
-3. Optional: change the model via `OPENCODE_MODEL` (default: `hy4-flash-free`, free, accepts images).
+3. Optional: change the model via `OPENCODE_MODEL` (default: `glm-5.3-flash`, free, accepts images).
 
 ## 3. Google Sheets
 

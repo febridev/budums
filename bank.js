@@ -129,7 +129,7 @@ export async function toImages(buffer, mimeType) {
 }
 
 export async function extractBankStatementFromBuffer(buffer, mimeType = 'application/pdf', options = {}) {
-  const model = options.model || process.env.OPENCODE_MODEL || 'hy4-flash-free';
+  const model = options.model || process.env.OPENCODE_MODEL || 'glm-5.3-flash';
   const bank = options.bank || 'BCA';
 
   let data = await extractJson({

@@ -29,7 +29,7 @@ If this image is not a receipt or no items can be found, return:
 `.trim();
 
 export async function extractReceiptFromBuffer(buffer, mimeType = 'image/jpeg', options = {}) {
-  const model = options.model || process.env.OPENCODE_MODEL || 'hy4-flash-free';
+  const model = options.model || process.env.OPENCODE_MODEL || 'glm-5.3-flash';
   let data = await extractJson({
     prompt: RECEIPT_PROMPT,
     images: [{ buffer, mimeType }],
