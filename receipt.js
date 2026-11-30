@@ -1,16 +1,5 @@
-import { GoogleGenAI } from '@google/genai';
+import { extractJson } from './ai.js';
 import { jakartaDate } from './parse.js';
-
-let defaultAiClient = null;
-
-function getAiClient(apiKey) {
-  const key = apiKey || process.env.GEMINI_API_KEY;
-  if (!key) {
-    throw new Error('GEMINI_API_KEY is not configured in .env');
-  }
-  defaultAiClient ??= new GoogleGenAI({ apiKey: key });
-  return defaultAiClient;
-}
 
 const RECEIPT_PROMPT = `
 Analyze this receipt image and extract EVERY individual line item purchased.
@@ -40,38 +29,14 @@ If this image is not a receipt or no items can be found, return:
 `.trim();
 
 export async function extractReceiptFromBuffer(buffer, mimeType = 'image/jpeg', options = {}) {
-  const client = options.aiClient || getAiClient(options.apiKey);
-  const model = options.model || process.env.GEMINI_MODEL || 'gemini-3.5-flash';
-
-  const base64Data = Buffer.isBuffer(buffer) ? buffer.toString('base64') : buffer;
-
-  const response = await client.models.generateContent({
+  const model = options.model || process.env.OPENCODE_MODEL || 'hy4-flash-free';
+  let data = await extractJson({
+    prompt: RECEIPT_PROMPT,
+    images: [{ buffer, mimeType }],
     model,
-    contents: [
-      { text: RECEIPT_PROMPT },
-      {
-        inlineData: {
-          mimeType,
-          data: base64Data,
-        },
-      },
-    ],
-    config: {
-      responseMimeType: 'application/json',
-    },
+    apiKey: options.apiKey,
+    callModel: options.callModel,
   });
-
-  const text = response.text?.trim();
-  if (!text) {
-    throw new Error('Empty response received from Gemini model.');
-  }
-
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`Failed to parse model output: ${err.message}. Output was: ${text}`);
-  }
 
   // Handle error response
   if (!Array.isArray(data)) {
@@ -154,7 +119,7 @@ export async function handleReceiptCommand({
   customCategory,
   customItem,
   customTab,
-  aiClient,
+  callModel,
   layout = 'standard',
 }) {
   if (!channelConfig || !channelConfig.spreadsheetId) {
@@ -184,7 +149,7 @@ export async function handleReceiptCommand({
     items = await extractReceiptFromBuffer(imgBuffer, imgMime, {
       customCategory,
       customItem,
-      aiClient,
+      callModel,
     });
   } catch (err) {
     return `❌ Could not read receipt: ${err.message}`;

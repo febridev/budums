@@ -2,24 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extractReceiptFromBuffer, handleReceiptCommand, handleReceiptDailyCommand } from './receipt.js';
 
-function createMockAiClient(responseJson) {
-  return {
-    models: {
-      generateContent: async () => ({
-        text: typeof responseJson === 'string' ? responseJson : JSON.stringify(responseJson),
-      }),
-    },
-  };
-}
+const createMockCallModel = (responseJson) => async () =>
+  typeof responseJson === 'string' ? responseJson : JSON.stringify(responseJson);
 
 test('extractReceiptFromBuffer extracts multiple items with qty and prices', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Es Kopi Susu', qty: 1, unit_price: 24000, total_price: 24000, date: '2026-11-15' },
     { item: 'Roti Bakar', qty: 2, unit_price: 18000, total_price: 36000, date: '2026-11-15' },
   ]);
 
   const res = await extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', {
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(res.length, 2);
@@ -33,8 +26,21 @@ test('extractReceiptFromBuffer extracts multiple items with qty and prices', asy
   assert.equal(res[1].qty, 2);
 });
 
+test('extractReceiptFromBuffer sends the receipt image and prompt to the model', async () => {
+  let seen;
+  const callModel = async (args) => {
+    seen = args;
+    return JSON.stringify([{ item: 'Kopi', qty: 1, unit_price: 1000, total_price: 1000 }]);
+  };
+  const buf = Buffer.from('fake');
+  await extractReceiptFromBuffer(buf, 'image/jpeg', { callModel });
+
+  assert.ok(seen.prompt.includes('Analyze this receipt image'));
+  assert.deepEqual(seen.images, [{ buffer: buf, mimeType: 'image/jpeg' }]);
+});
+
 test('extractReceiptFromBuffer handles single item object', async () => {
-  const mockClient = createMockAiClient({
+  const mockClient = createMockCallModel({
     item: 'Kopi Kenangan',
     qty: 1,
     unit_price: 24000,
@@ -43,7 +49,7 @@ test('extractReceiptFromBuffer handles single item object', async () => {
   });
 
   const res = await extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', {
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(res.length, 1);
@@ -53,12 +59,12 @@ test('extractReceiptFromBuffer handles single item object', async () => {
 });
 
 test('extractReceiptFromBuffer derives total from qty * unit_price', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Air Mineral', qty: 3, unit_price: 5000, date: null },
   ]);
 
   const res = await extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', {
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(res[0].qty, 3);
@@ -67,23 +73,23 @@ test('extractReceiptFromBuffer derives total from qty * unit_price', async () =>
 });
 
 test('extractReceiptFromBuffer throws on model error object', async () => {
-  const mockClient = createMockAiClient({
+  const mockClient = createMockCallModel({
     error: 'Image is blurry and illegible',
   });
 
   await assert.rejects(
-    () => extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', { aiClient: mockClient }),
+    () => extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', { callModel: mockClient }),
     /Image is blurry and illegible/
   );
 });
 
 test('extractReceiptFromBuffer throws when all prices are invalid', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Something', qty: 1, unit_price: 0, total_price: 0 },
   ]);
 
   await assert.rejects(
-    () => extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', { aiClient: mockClient }),
+    () => extractReceiptFromBuffer(Buffer.from('fake'), 'image/jpeg', { callModel: mockClient }),
     /Could not identify any valid items/
   );
 });
@@ -99,7 +105,7 @@ test('handleReceiptCommand prompts when channel has no Google Sheet configured',
 });
 
 test('handleReceiptCommand saves rows in TGL|Kode_Barcode|Nama_Barang|Qty|Harga_Satuan|Total_Harga format', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Es Kopi Susu', qty: 1, unit_price: 24000, total_price: 24000 },
     { item: 'Roti Bakar', qty: 2, unit_price: 18000, total_price: 36000 },
   ]);
@@ -119,7 +125,7 @@ test('handleReceiptCommand saves rows in TGL|Kode_Barcode|Nama_Barang|Qty|Harga_
     createdAt: new Date('2026-11-17T08:00:00Z'),
     channelConfig,
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.match(reply, /Saved 2 items/);
@@ -147,7 +153,7 @@ test('handleReceiptCommand saves rows in TGL|Kode_Barcode|Nama_Barang|Qty|Harga_
 });
 
 test('handleReceiptCommand shows qty in confirmation when > 1', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Nasi Goreng', qty: 2, unit_price: 15000, total_price: 30000 },
   ]);
 
@@ -155,7 +161,7 @@ test('handleReceiptCommand shows qty in confirmation when > 1', async () => {
     buffer: Buffer.from('fake'),
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'Sheet1' },
     appendSpend: async () => {},
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.match(reply, /Nasi Goreng x2/);
@@ -163,7 +169,7 @@ test('handleReceiptCommand shows qty in confirmation when > 1', async () => {
 });
 
 test('handleReceiptCommand supports customTab override', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Lunch', qty: 1, unit_price: 35000, total_price: 35000 },
   ]);
 
@@ -177,14 +183,14 @@ test('handleReceiptCommand supports customTab override', async () => {
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'DefaultTab' },
     customTab: 'FoodExpenses',
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(appendedOpts.tab, 'FoodExpenses');
 });
 
 test('handleReceiptCommand reports Google Sheet append failure', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Coffee', qty: 1, unit_price: 20000, total_price: 20000 },
   ]);
 
@@ -192,14 +198,14 @@ test('handleReceiptCommand reports Google Sheet append failure', async () => {
     buffer: Buffer.from('fake'),
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'Sheet1' },
     appendSpend: async () => { throw new Error('Permission denied on Google Sheet'); },
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.match(reply, /❌ Failed to save to Google Sheet: Permission denied/);
 });
 
 test('handleReceiptDailyCommand saves rows in Tanggal|Keterangan|Kategori|Jumlah Uang format with columns A:D', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Es Kopi Susu', category: 'minuman', qty: 1, unit_price: 24000, total_price: 24000, date: '2026-11-20' },
     { item: 'Roti Bakar Coklat', category: 'makanan', qty: 2, unit_price: 18000, total_price: 36000, date: '2026-11-20' },
   ]);
@@ -219,7 +225,7 @@ test('handleReceiptDailyCommand saves rows in Tanggal|Keterangan|Kategori|Jumlah
     createdAt: new Date('2026-11-20T10:00:00Z'),
     channelConfig,
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.match(reply, /Saved 2 items/);
@@ -250,7 +256,7 @@ test('handleReceiptDailyCommand saves rows in Tanggal|Keterangan|Kategori|Jumlah
 });
 
 test('handleReceiptDailyCommand respects customCategory override', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Nasi Padang', category: 'makanan', qty: 1, unit_price: 25000, total_price: 25000 },
   ]);
 
@@ -265,7 +271,7 @@ test('handleReceiptDailyCommand respects customCategory override', async () => {
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'Sheet1' },
     customCategory: 'jajan',
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   const row = appendedArgs.rows[0];
@@ -275,7 +281,7 @@ test('handleReceiptDailyCommand respects customCategory override', async () => {
 });
 
 test('handleReceiptDailyCommand defaults category to belanja if not provided', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     { item: 'Buku Tulis', qty: 1, unit_price: 10000, total_price: 10000 },
   ]);
 
@@ -289,7 +295,7 @@ test('handleReceiptDailyCommand defaults category to belanja if not provided', a
     createdAt: new Date('2026-11-20T10:00:00Z'),
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'Sheet1' },
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   const row = appendedArgs.rows[0];
