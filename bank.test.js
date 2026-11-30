@@ -295,3 +295,25 @@ test('extractBankStatementFromBuffer parses mocked JSON for a real PDF file', as
   assert.equal(seen.images.length, 1);
   assert.equal(seen.images[0].mimeType, 'image/png');
 });
+
+function makePdf(pageCount) {
+  const kids = Array.from({ length: pageCount }, (_, i) => `${3 + i * 2} 0 R`).join(' ');
+  const parts = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    `2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${pageCount} >>\nendobj\n`,
+  ];
+  for (let i = 0; i < pageCount; i++) {
+    const page = 3 + i * 2;
+    parts.push(`${page} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${page + 1} 0 R /Resources << >> >>\nendobj\n`);
+    parts.push(`${page + 1} 0 obj\n<< /Length 13 >>\nstream\nBT ET\nendstream\nendobj\n`);
+  }
+  parts.push('trailer\n<< /Root 1 0 R >>\n');
+  return Buffer.from(`%PDF-1.4\n${parts.join('')}`);
+}
+
+test('toImages rejects PDFs over 10 pages by page count', async () => {
+  await assert.rejects(
+    () => toImages(makePdf(11), 'application/pdf'),
+    /PDF has 11 pages, max is 10/,
+  );
+});

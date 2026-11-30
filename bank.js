@@ -104,19 +104,25 @@ If this document is not a bank statement or no transactions could be found, retu
 export async function toImages(buffer, mimeType) {
   if (mimeType === 'application/pdf') {
     let doc;
-    let pages;
     try {
       doc = await pdf(`data:application/pdf;base64,${buffer.toString('base64')}`, { scale: 2 });
-      pages = [];
+    } catch (err) {
+      throw new Error(`Could not read PDF: ${err.message}`);
+    }
+    // shortcut: over 10 pages the user should split the statement; reject by count before rendering dozens of images
+    if (doc.length > 10) {
+      await doc.destroy();
+      throw new Error(`PDF has ${doc.length} pages, max is 10.`);
+    }
+    try {
+      const pages = [];
       for await (const image of doc) pages.push({ buffer: image, mimeType: 'image/png' });
+      return pages;
     } catch (err) {
       throw new Error(`Could not read PDF: ${err.message}`);
     } finally {
-      await doc?.destroy();
+      await doc.destroy();
     }
-    // shortcut: over 10 pages the user should split the statement; raise rather than send dozens of images
-    if (pages.length > 10) throw new Error(`PDF has ${pages.length} pages, max is 10.`);
-    return pages;
   }
   if (/^image\//.test(mimeType)) return [{ buffer, mimeType }];
   throw new Error(`Unsupported file type ${mimeType || '(unknown)'}. Please attach a PDF or image.`);
