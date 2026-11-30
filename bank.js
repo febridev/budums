@@ -1,16 +1,6 @@
-import { GoogleGenAI } from '@google/genai';
+import { pdf } from 'pdf-to-img';
+import { extractJson } from './ai.js';
 import { jakartaDate } from './parse.js';
-
-let defaultAiClient = null;
-
-function getAiClient(apiKey) {
-  const key = apiKey || process.env.GEMINI_API_KEY;
-  if (!key) {
-    throw new Error('GEMINI_API_KEY is not configured in .env');
-  }
-  defaultAiClient ??= new GoogleGenAI({ apiKey: key });
-  return defaultAiClient;
-}
 
 // USER_ENTERED would turn these into formulas (#ERROR!); a leading ' keeps them as text.
 export const escapeText = (s) => (/^[=+\-@]/.test(s) ? `'${s}` : s);
@@ -111,41 +101,38 @@ If this document is not a bank statement or no transactions could be found, retu
 `.trim();
 }
 
+export async function toImages(buffer, mimeType) {
+  if (mimeType === 'application/pdf') {
+    let doc;
+    let pages;
+    try {
+      doc = await pdf(`data:application/pdf;base64,${buffer.toString('base64')}`, { scale: 2 });
+      pages = [];
+      for await (const image of doc) pages.push({ buffer: image, mimeType: 'image/png' });
+    } catch (err) {
+      throw new Error(`Could not read PDF: ${err.message}`);
+    } finally {
+      await doc?.destroy();
+    }
+    // shortcut: over 10 pages the user should split the statement; raise rather than send dozens of images
+    if (pages.length > 10) throw new Error(`PDF has ${pages.length} pages, max is 10.`);
+    return pages;
+  }
+  if (/^image\//.test(mimeType)) return [{ buffer, mimeType }];
+  throw new Error(`Unsupported file type ${mimeType || '(unknown)'}. Please attach a PDF or image.`);
+}
+
 export async function extractBankStatementFromBuffer(buffer, mimeType = 'application/pdf', options = {}) {
-  const client = options.aiClient || getAiClient(options.apiKey);
-  const model = options.model || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = options.model || process.env.OPENCODE_MODEL || 'hy4-flash-free';
   const bank = options.bank || 'BCA';
 
-  const base64Data = Buffer.isBuffer(buffer) ? buffer.toString('base64') : buffer;
-  const prompt = buildBankPrompt(bank);
-
-  const response = await client.models.generateContent({
+  let data = await extractJson({
+    prompt: buildBankPrompt(bank),
+    images: await toImages(buffer, mimeType),
     model,
-    contents: [
-      { text: prompt },
-      {
-        inlineData: {
-          mimeType,
-          data: base64Data,
-        },
-      },
-    ],
-    config: {
-      responseMimeType: 'application/json',
-    },
+    apiKey: options.apiKey,
+    callModel: options.callModel,
   });
-
-  const text = response.text?.trim();
-  if (!text) {
-    throw new Error('Empty response received from Gemini model.');
-  }
-
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`Failed to parse model output: ${err.message}. Output was: ${text}`);
-  }
 
   if (!Array.isArray(data)) {
     if (data && data.error) {
@@ -239,7 +226,7 @@ export async function handleBankCommand({
   channelConfig,
   appendSpend,
   customTab,
-  aiClient,
+  callModel,
 }) {
   if (!channelConfig || !channelConfig.spreadsheetId) {
     return (
@@ -278,7 +265,7 @@ export async function handleBankCommand({
   try {
     transactions = await extractBankStatementFromBuffer(docBuffer, docMime, {
       bank,
-      aiClient,
+      callModel,
     });
   } catch (err) {
     return `❌ Could not read bank statement: ${err.message}`;

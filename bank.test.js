@@ -1,22 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   extractBankStatementFromBuffer,
   handleBankCommand,
   parseAmount,
   normalizeDate,
   escapeText,
+  toImages,
 } from './bank.js';
 
-function createMockAiClient(responseJson) {
-  return {
-    models: {
-      generateContent: async () => ({
-        text: typeof responseJson === 'string' ? responseJson : JSON.stringify(responseJson),
-      }),
-    },
-  };
-}
+const createMockCallModel = (responseJson) => async () =>
+  typeof responseJson === 'string' ? responseJson : JSON.stringify(responseJson);
 
 test('parseAmount parses integers, decimals, IDR prefixes, and formatted strings', () => {
   assert.equal(parseAmount(50000), 50000);
@@ -45,7 +40,7 @@ test('escapeText protects formulas starting with =, +, -, @', () => {
 });
 
 test('extractBankStatementFromBuffer extracts multiple transactions for BCA', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     {
       date: '2026-11-08',
       description: '5379412170773880 TARIKAN ATM 08/11',
@@ -75,9 +70,9 @@ test('extractBankStatementFromBuffer extracts multiple transactions for BCA', as
     },
   ]);
 
-  const res = await extractBankStatementFromBuffer(Buffer.from('fake-pdf'), 'application/pdf', {
+  const res = await extractBankStatementFromBuffer(Buffer.from('fake-pdf'), 'image/png', {
     bank: 'bca',
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(res.length, 3);
@@ -95,7 +90,7 @@ test('extractBankStatementFromBuffer extracts multiple transactions for BCA', as
 });
 
 test('extractBankStatementFromBuffer parses balance when present', async () => {
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     {
       date: '2026-11-10',
       description: 'BUNGA TABUNGAN',
@@ -107,9 +102,9 @@ test('extractBankStatementFromBuffer parses balance when present', async () => {
     },
   ]);
 
-  const res = await extractBankStatementFromBuffer(Buffer.from('fake-pdf'), 'application/pdf', {
+  const res = await extractBankStatementFromBuffer(Buffer.from('fake-pdf'), 'image/png', {
     bank: 'bca',
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(res.length, 1);
@@ -117,14 +112,14 @@ test('extractBankStatementFromBuffer parses balance when present', async () => {
 });
 
 test('extractBankStatementFromBuffer throws on error object from model', async () => {
-  const mockClient = createMockAiClient({
+  const mockClient = createMockCallModel({
     error: 'Document is unreadable or not a bank statement',
   });
 
   await assert.rejects(
     () =>
-      extractBankStatementFromBuffer(Buffer.from('fake'), 'application/pdf', {
-        aiClient: mockClient,
+      extractBankStatementFromBuffer(Buffer.from('fake'), 'image/png', {
+        callModel: mockClient,
       }),
     /Document is unreadable/
   );
@@ -149,7 +144,7 @@ test('handleBankCommand appends rows in Tanggal|Keterangan|Uang Masuk|Uang Kelua
     savedOptions = options;
   };
 
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     {
       date: '2026-11-08',
       description: 'TARIKAN ATM 08/11',
@@ -172,11 +167,11 @@ test('handleBankCommand appends rows in Tanggal|Keterangan|Uang Masuk|Uang Kelua
 
   const reply = await handleBankCommand({
     buffer: Buffer.from('fake-pdf'),
-    mimeType: 'application/pdf',
+    mimeType: 'image/png',
     bank: 'bca',
     channelConfig: { spreadsheetId: 'sheet-bca-123', tab: 'BankBCA' },
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   // Verify Google Sheet append target and range
@@ -204,7 +199,7 @@ test('handleBankCommand supports customTab override', async () => {
     savedOptions = options;
   };
 
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     {
       date: '2026-11-08',
       description: 'Item 1',
@@ -217,12 +212,12 @@ test('handleBankCommand supports customTab override', async () => {
 
   await handleBankCommand({
     buffer: Buffer.from('fake'),
-    mimeType: 'application/pdf',
+    mimeType: 'image/png',
     bank: 'mandiri',
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'DefaultTab' },
     customTab: 'MandiriNov2026',
     appendSpend: mockAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.equal(savedOptions.tab, 'MandiriNov2026');
@@ -233,7 +228,7 @@ test('handleBankCommand handles Google Sheet append failure gracefully', async (
     throw new Error('Google Sheet quota exceeded');
   };
 
-  const mockClient = createMockAiClient([
+  const mockClient = createMockCallModel([
     {
       date: '2026-11-08',
       description: 'Item 1',
@@ -246,12 +241,57 @@ test('handleBankCommand handles Google Sheet append failure gracefully', async (
 
   const reply = await handleBankCommand({
     buffer: Buffer.from('fake'),
-    mimeType: 'application/pdf',
+    mimeType: 'image/png',
     bank: 'bca',
     channelConfig: { spreadsheetId: 'sheet-123', tab: 'Bank' },
     appendSpend: failingAppend,
-    aiClient: mockClient,
+    callModel: mockClient,
   });
 
   assert.match(reply, /Failed to save to Google Sheet: Google Sheet quota exceeded/);
+});
+
+test('toImages passes image files through unchanged', async () => {
+  const buf = Buffer.from('fake-image');
+  const images = await toImages(buf, 'image/png');
+  assert.deepEqual(images, [{ buffer: buf, mimeType: 'image/png' }]);
+});
+
+test('toImages rejects unsupported file types', async () => {
+  await assert.rejects(
+    () => toImages(Buffer.from('x'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    /attach a PDF or image/,
+  );
+});
+
+test('toImages converts a one-page PDF to a PNG image', async () => {
+  const pdfBuffer = readFileSync(new URL('./fixtures/one-page.pdf', import.meta.url));
+  const images = await toImages(pdfBuffer, 'application/pdf');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].mimeType, 'image/png');
+  assert.ok(images[0].buffer.length > 0);
+});
+
+test('toImages reports corrupt PDFs readably', async () => {
+  await assert.rejects(
+    () => toImages(Buffer.from('not a pdf'), 'application/pdf'),
+    /Could not read PDF/,
+  );
+});
+
+test('extractBankStatementFromBuffer parses mocked JSON for a real PDF file', async () => {
+  const pdfBuffer = readFileSync(new URL('./fixtures/one-page.pdf', import.meta.url));
+  let seen;
+  const callModel = async (args) => {
+    seen = args;
+    return JSON.stringify([
+      { date: '2026-11-08', description: 'TARIKAN ATM', type: 'DB', amount: 700000, money_in: 0, money_out: 700000 },
+    ]);
+  };
+  const res = await extractBankStatementFromBuffer(pdfBuffer, 'application/pdf', { callModel });
+
+  assert.equal(res.length, 1);
+  assert.equal(res[0].description, 'TARIKAN ATM');
+  assert.equal(seen.images.length, 1);
+  assert.equal(seen.images[0].mimeType, 'image/png');
 });
