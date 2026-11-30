@@ -115,7 +115,7 @@ export const slashCommands = [
     .setDescription('Show which Google Sheet and sheet/tab name is configured for this channel'),
 ];
 
-export async function handleInteraction(interaction, { appendSpend, aiClient } = {}) {
+export async function handleInteraction(interaction, { appendSpend, callModel } = {}) {
   if (!interaction.isChatInputCommand()) return;
 
   const { commandName } = interaction;
@@ -203,7 +203,7 @@ export async function handleInteraction(interaction, { appendSpend, aiClient } =
       customTab,
       customCategory,
       customItem,
-      aiClient,
+      callModel,
     });
 
     await interaction.editReply(reply);
@@ -264,7 +264,7 @@ export async function handleInteraction(interaction, { appendSpend, aiClient } =
       channelConfig: config,
       appendSpend,
       customTab,
-      aiClient,
+      callModel,
     });
 
     await interaction.editReply(reply);

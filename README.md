@@ -9,7 +9,7 @@ jajan kopi 25000 jajan   →   2026-10-25 | 25000 | jajan kopi | jajan
 
 ## Features
 
-- **Receipt Image Scanning (`/receipt`):** Upload an image receipt. The bot uses Gemini to extract items, qty, and prices, and appends rows to your Google Sheet (`TGL | Kode_Barcode | Nama_Barang | Qty | Harga_Satuan | Total_Harga`).
+- **Receipt Image Scanning (`/receipt`):** Upload an image receipt. The bot uses the OpenCode Go API (`hy4-flash-free`) to extract items, qty, and prices, and appends rows to your Google Sheet (`TGL | Kode_Barcode | Nama_Barang | Qty | Harga_Satuan | Total_Harga`).
 - **Daily Receipt Scanning (`/receipt-daily`):** Upload an image receipt. The bot extracts items, categories, and totals, and appends rows in a daily expense layout (`Tanggal | Keterangan | Kategori | Jumlah Uang`).
 - **Bank Statement Scanning (`/bank`):** Upload a bank statement PDF or image (e.g. BCA, Mandiri, BRI, BNI). The bot extracts all transactions into standard bank ledger format (`Tanggal | Keterangan | Uang Masuk | Uang Keluar | Saldo Akhir Harian`).
 - **Remember Sheet Per Channel (`/set-sheet`):** Use the bot across multiple channels. Each channel remembers its own Google Sheet so you don't need to re-enter links each time.
@@ -75,11 +75,11 @@ Tanggal    | Keterangan                                          | Uang Masuk | 
 
    Open the generated URL and invite the bot to your server.
 
-## 2. Gemini API (Free Tier)
+## 2. OpenCode Go (AI)
 
-1. Go to [Google AI Studio](https://aistudio.google.com/apikey).
-2. Click **Create API key** (in a new project without billing attached).
-3. Copy the key into `GEMINI_API_KEY` in `.env`.
+1. Sign in to the [OpenCode Console](https://opencode.ai/console) and copy your API key (works with the free models, or subscribe to Go for more usage).
+2. Copy the key into `OPENCODE_API_KEY` in `.env`.
+3. Optional: change the model via `OPENCODE_MODEL` (default: `hy4-flash-free`, free, accepts images).
 
 ## 3. Google Sheets
 
@@ -93,7 +93,7 @@ Tanggal    | Keterangan                                          | Uang Masuk | 
 Requires Node 22 or newer.
 
 ```sh
-cp .env.example .env   # fill in DISCORD_TOKEN, GEMINI_API_KEY, credentials.json
+cp .env.example .env   # fill in DISCORD_TOKEN, OPENCODE_API_KEY, credentials.json
 npm install
 npm test
 npm start

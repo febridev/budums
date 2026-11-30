@@ -5,7 +5,7 @@ import { getChannelConfig } from './channels.js';
 import { slashCommands, handleInteraction } from './commands.js';
 import { handleBankCommand } from './bank.js';
 
-const required = ['DISCORD_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'GEMINI_API_KEY'];
+const required = ['DISCORD_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'OPENCODE_API_KEY'];
 const missing = required.filter((name) => !process.env[name]);
 for (const name of missing) console.error(`Missing env var: ${name}`);
 if (missing.length) process.exit(1);

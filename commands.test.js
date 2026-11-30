@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, existsSync } from 'node:fs';
+import { rmSync, existsSync, readFileSync } from 'node:fs';
 import { handleInteraction, slashCommands } from './commands.js';
 import { _resetStoreCache } from './channels.js';
 
@@ -236,26 +236,21 @@ test('handleInteraction bank processes statement and edits reply', async () => {
   globalThis.fetch = async () => ({
     ok: true,
     headers: { get: () => 'application/pdf' },
-    arrayBuffer: async () => Buffer.from('%PDF-1.4 fake'),
+    arrayBuffer: async () => readFileSync(new URL('./fixtures/one-page.pdf', import.meta.url)),
   });
 
-  const mockAiClient = {
-    models: {
-      generateContent: async () => ({
-        text: JSON.stringify([
-          {
-            date: '2026-11-08',
-            description: 'TARIKAN ATM 08/11',
-            type: 'DB',
-            amount: 700000,
-            money_in: 0,
-            money_out: 700000,
-            balance: null,
-          },
-        ]),
-      }),
-    },
-  };
+  const mockCallModel = async () =>
+    JSON.stringify([
+      {
+        date: '2026-11-08',
+        description: 'TARIKAN ATM 08/11',
+        type: 'DB',
+        amount: 700000,
+        money_in: 0,
+        money_out: 700000,
+        balance: null,
+      },
+    ]);
 
   const interaction = {
     isChatInputCommand: () => true,
@@ -283,7 +278,7 @@ test('handleInteraction bank processes statement and edits reply', async () => {
       appendSpend: async (rows, options) => {
         appended = { rows, options };
       },
-      aiClient: mockAiClient,
+      callModel: mockCallModel,
     });
   } finally {
     globalThis.fetch = originalFetch;
